@@ -6,7 +6,8 @@ from fastapi.responses import JSONResponse
 
 from app.config import get_settings
 from app.database import SessionLocal, init_db
-from app.routers import admin, auth, disputes, lab, reports, webhooks
+from app.keys import ensure_rsa_keys
+from app.routers import admin, auth, b2b, disputes, lab, oauth, reports, webhooks
 from app.security import LabSecurityMiddleware
 from app.seed import seed_database
 
@@ -19,7 +20,7 @@ app = FastAPI(
         "All consumers, SSNs, addresses, and tradelines are fake. "
         "SSNs use the reserved invalid 900-xx-xxxx range."
     ),
-    version="1.1.0",
+    version="1.2.0",
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_url="/openapi.json",
@@ -45,14 +46,17 @@ else:
 
 app.include_router(lab.router)
 app.include_router(auth.router)
+app.include_router(oauth.router)
 app.include_router(reports.router)
 app.include_router(disputes.router)
 app.include_router(admin.router)
 app.include_router(webhooks.router)
+app.include_router(b2b.router)
 
 
 @app.on_event("startup")
 def on_startup() -> None:
+    ensure_rsa_keys()
     init_db()
     db = SessionLocal()
     try:

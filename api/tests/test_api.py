@@ -14,6 +14,9 @@ def test_health_and_openapi(client):
     assert "/api/v1/webhooks" in paths
     assert "/api/v1/admin/audit-logs" in paths
     assert "/api/v1/exports/consumers" in paths
+    assert "/api/v1/oauth/token" in paths
+    assert "/.well-known/jwks.json" in paths
+    assert "/api/v1/b2b/tradelines" in paths
 
 
 def test_consumer_can_view_own_report_and_score(client):

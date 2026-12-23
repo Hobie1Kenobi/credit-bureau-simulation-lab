@@ -1,14 +1,17 @@
 import os
+import tempfile
 
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ.setdefault("LAB_MODE", "baseline")
 os.environ["JWT_SECRET"] = "test-secret"
+os.environ["JWT_KEY_DIR"] = tempfile.mkdtemp(prefix="lab-jwt-")
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.config import get_settings
 from app.database import Base, SessionLocal, engine, init_db
+from app.keys import clear_key_cache, ensure_rsa_keys
 from app.main import app
 from app.security import reset_rate_limiter
 from app.seed import seed_database
@@ -17,6 +20,8 @@ from app.seed import seed_database
 @pytest.fixture(autouse=True)
 def _reset_lab_state():
     get_settings.cache_clear()
+    clear_key_cache()
+    ensure_rsa_keys()
     reset_rate_limiter()
     Base.metadata.drop_all(bind=engine)
     init_db()
@@ -27,6 +32,7 @@ def _reset_lab_state():
         db.close()
     yield
     get_settings.cache_clear()
+    clear_key_cache()
     reset_rate_limiter()
 
 

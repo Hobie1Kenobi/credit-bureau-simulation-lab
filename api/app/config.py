@@ -12,8 +12,11 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 480
     jwt_expire_minutes_hardened: int = 15
+    jwt_key_dir: str = "certs"
+    jwt_kid: str = "lab-rs256-1"
+    mtls_proxy_token: str = "lab-mtls-edge"
     seed_consumer_count: int = 220
-    cors_origins: str = "http://127.0.0.1:8080,http://localhost:8080,http://127.0.0.1:8000"
+    cors_origins: str = "http://127.0.0.1:8080,http://localhost:8080,http://127.0.0.1:8000,https://127.0.0.1:8443"
     rate_limit_login_per_minute: int = 20
     rate_limit_api_per_minute: int = 600
     rate_limit_actor_per_minute: int = 600

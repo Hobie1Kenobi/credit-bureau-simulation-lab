@@ -9,6 +9,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from app.audit import emit_audit
 from app.config import get_settings
 from app.context import bind_request, new_request_id
+from app.mtls import presented_cert_headers, trusted_mtls_proxy
 
 _RATE_HITS: dict[str, deque[float]] = defaultdict(deque)
 
@@ -65,6 +66,24 @@ class LabSecurityMiddleware(BaseHTTPMiddleware):
         client = request.client.host if request.client else "unknown"
         bind_request(request_id=request_id, client_ip=client, endpoint=request.url.path)
         request.state.request_id = request_id
+
+        if settings.hardened and presented_cert_headers(request) and not trusted_mtls_proxy(request):
+            emit_audit(
+                "unauthorized_access",
+                outcome="denied",
+                client_ip=client,
+                endpoint=request.url.path,
+                request_id=request_id,
+                detail="Rejected spoofed client certificate headers",
+            )
+            response = JSONResponse(
+                status_code=403,
+                content={"detail": "Untrusted client certificate headers"},
+            )
+            for key, value in HARDENED_HEADERS.items():
+                response.headers[key] = value
+            response.headers["X-Request-ID"] = request_id
+            return response
 
         remaining = None
         limit_value = None

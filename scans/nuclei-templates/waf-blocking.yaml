@@ -1,0 +1,16 @@
+id: lab-waf-sqli-blocking
+
+info:
+  name: Local lab WAF SQLi blocking
+  author: credit-bureau-simulation-lab
+  severity: info
+  description: Confirms the localhost WAF blocks a SQL injection probe with HTTP 403.
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/api/v1/consumers?q=1%27%20OR%20%271%27%3D%271"
+    matchers:
+      - type: status
+        status:
+          - 403

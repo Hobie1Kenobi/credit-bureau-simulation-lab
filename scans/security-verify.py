@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import ssl
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -413,6 +414,225 @@ def check_api10(client: LabClient, tokens: dict[str, str], hardened: bool) -> di
     )
 
 
+def _safe_request(http: httpx.Client, method: str, url: str, **kwargs: Any) -> httpx.Response | None:
+    try:
+        return http.request(method, url, **kwargs)
+    except httpx.HTTPError:
+        return None
+
+
+def check_waf(client: LabClient, _tokens: dict[str, str], hardened: bool, waf_url: str) -> dict:
+    http = httpx.Client(timeout=15.0, follow_redirects=False)
+    try:
+        health = _safe_request(http, "GET", f"{waf_url}/health")
+        portal = _safe_request(http, "GET", f"{waf_url}/")
+        sqli = _safe_request(http, "GET", f"{waf_url}/api/v1/consumers?q=1%27%20OR%20%271%27%3D%271")
+        xss = _safe_request(http, "GET", f"{waf_url}/?q=%3Cscript%3Ealert(1)%3C/script%3E")
+        traversal = _safe_request(http, "GET", f"{waf_url}/?file=../../etc/passwd")
+        scanner = _safe_request(http, "GET", f"{waf_url}/", headers={"User-Agent": "sqlmap/1.7"})
+        login = _safe_request(
+            http,
+            "POST",
+            f"{waf_url}/api/v1/auth/login",
+            json={"username": "consumer.demo", "password": "ConsumerDemo!2026"},
+        )
+        corp = None
+        if health is not None:
+            corp = health.headers.get("Cross-Origin-Resource-Policy") or health.headers.get(
+                "cross-origin-resource-policy"
+            )
+        legitimate_ok = (
+            health is not None
+            and health.status_code == 200
+            and portal is not None
+            and portal.status_code == 200
+            and login is not None
+            and login.status_code == 200
+        )
+        blocked = all(
+            item is not None and item.status_code == 403 for item in (sqli, xss, traversal, scanner)
+        )
+        evidence = {
+            "health": None if health is None else health.status_code,
+            "portal": None if portal is None else portal.status_code,
+            "login": None if login is None else login.status_code,
+            "sqli": None if sqli is None else sqli.status_code,
+            "xss": None if xss is None else xss.status_code,
+            "traversal": None if traversal is None else traversal.status_code,
+            "scanner": None if scanner is None else scanner.status_code,
+            "corp": corp,
+        }
+        if hardened:
+            ok = legitimate_ok and blocked and corp is not None and "same-origin" in corp
+            status = "PASS" if ok else "FINDING"
+            detail = (
+                "WAF blocks SQLi/XSS/path traversal/scanner probes and preserves CORP"
+                if ok
+                else "Hardened WAF did not block probes or legitimate traffic failed"
+            )
+        else:
+            finding = legitimate_ok and not blocked
+            status = "FINDING" if finding else "PASS"
+            detail = "Baseline WAF logs attacks in DetectionOnly mode without blocking"
+        return result("WAF", "ModSecurity OWASP CRS enforcement", status, detail, evidence)
+    finally:
+        http.close()
+
+
+def check_oauth_jwks(client: LabClient, _tokens: dict[str, str], hardened: bool) -> dict:
+    jwks = client.request("GET", "/.well-known/jwks.json")
+    alt = client.request("GET", "/api/v1/auth/jwks.json")
+    token_response = client.http.post(
+        "/api/v1/oauth/token",
+        data={
+            "grant_type": "client_credentials",
+            "client_id": "furnisher.partner",
+            "client_secret": "FurnisherPartner!2026",
+            "scope": "bureau:read tradelines:write",
+        },
+    )
+    reader = client.http.post(
+        "/api/v1/oauth/token",
+        data={
+            "grant_type": "client_credentials",
+            "client_id": "reader.partner",
+            "client_secret": "ReaderPartner!2026",
+        },
+    )
+    keys = jwks.json().get("keys", []) if jwks.status_code == 200 else []
+    jwks_ok = (
+        jwks.status_code == 200
+        and alt.status_code == 200
+        and keys
+        and keys[0].get("kty") == "RSA"
+        and keys[0].get("alg") == "RS256"
+        and keys[0].get("kid")
+    )
+    token_ok = token_response.status_code == 200 and "access_token" in token_response.json()
+    write_denied = None
+    if reader.status_code == 200:
+        write_denied = client.http.post(
+            "/api/v1/b2b/tradelines",
+            headers={"Authorization": f"Bearer {reader.json()['access_token']}"},
+            json={
+                "consumer_id": 1,
+                "furnisher_name": "Scope Probe",
+                "account_type": "credit_card",
+                "credit_limit": 100,
+                "current_balance": 10,
+            },
+        )
+    if hardened:
+        scoped = write_denied is not None and write_denied.status_code in {401, 403}
+        ok = jwks_ok and token_ok and scoped
+        status = "PASS" if ok else "FINDING"
+        detail = (
+            "RS256 JWKS is published and B2B writes require the matching OAuth2 scope"
+            if ok
+            else "JWKS or OAuth2 scope enforcement missing"
+        )
+    else:
+        finding = (not jwks_ok) or (write_denied is not None and write_denied.status_code == 200)
+        status = "FINDING" if finding else "PASS"
+        detail = "Baseline publishes JWKS but does not strictly enforce B2B OAuth2 scopes"
+    return result(
+        "OAUTH",
+        "RS256 JWKS and OAuth2 client credentials",
+        status,
+        detail,
+        {
+            "jwks": jwks.status_code,
+            "token": token_response.status_code,
+            "reader_write": None if write_denied is None else write_denied.status_code,
+            "kid": None if not keys else keys[0].get("kid"),
+        },
+    )
+
+
+def check_mtls(
+    client: LabClient,
+    _tokens: dict[str, str],
+    hardened: bool,
+    b2b_url: str,
+    cert_dir: Path,
+) -> dict:
+    spoof = client.request(
+        "GET",
+        "/api/v1/b2b/consumers/1",
+        headers={
+            "X-Client-Cert-Verify": "SUCCESS",
+            "X-Client-Cert-DN": "CN=furnisher.lab.local",
+        },
+    )
+    token_response = client.http.post(
+        "/api/v1/oauth/token",
+        data={
+            "grant_type": "client_credentials",
+            "client_id": "reader.partner",
+            "client_secret": "ReaderPartner!2026",
+        },
+    )
+    access_token = token_response.json().get("access_token") if token_response.status_code == 200 else None
+    ca = cert_dir / "ca.crt"
+    cert = cert_dir / "client.crt"
+    key = cert_dir / "client.key"
+    no_cert = None
+    with_cert = None
+    try:
+        verify_ctx: ssl.SSLContext | bool = False
+        if ca.is_file():
+            verify_ctx = ssl.create_default_context(cafile=str(ca))
+        insecure = httpx.Client(timeout=10.0, verify=verify_ctx)
+        no_cert = _safe_request(
+            insecure,
+            "GET",
+            f"{b2b_url}/api/v1/b2b/consumers/1",
+            headers={"Authorization": f"Bearer {access_token}"} if access_token else {},
+        )
+        insecure.close()
+    except Exception:
+        no_cert = None
+    if cert.is_file() and key.is_file():
+        try:
+            mtls_ctx = ssl.create_default_context(cafile=str(ca) if ca.is_file() else None)
+            if not ca.is_file():
+                mtls_ctx.check_hostname = False
+                mtls_ctx.verify_mode = ssl.CERT_NONE
+            mtls_ctx.load_cert_chain(certfile=str(cert), keyfile=str(key))
+            mtls = httpx.Client(timeout=10.0, verify=mtls_ctx)
+            with_cert = _safe_request(
+                mtls,
+                "GET",
+                f"{b2b_url}/api/v1/b2b/consumers/1",
+                headers={"Authorization": f"Bearer {access_token}"} if access_token else {},
+            )
+            mtls.close()
+        except Exception:
+            with_cert = None
+
+    evidence = {
+        "spoof_direct_api": spoof.status_code,
+        "b2b_without_cert": None if no_cert is None else no_cert.status_code,
+        "b2b_with_cert": None if with_cert is None else with_cert.status_code,
+    }
+    if hardened:
+        spoof_blocked = spoof.status_code == 403
+        mtls_required = no_cert is None or no_cert.status_code >= 400
+        mtls_ok = with_cert is not None and with_cert.status_code == 200
+        ok = spoof_blocked and mtls_required and mtls_ok
+        status = "PASS" if ok else "FINDING"
+        detail = (
+            "Hardened B2B requires verified mTLS and rejects spoofed client-cert headers"
+            if ok
+            else "mTLS enforcement or spoofed-header rejection missing"
+        )
+    else:
+        finding = spoof.status_code == 200 or (no_cert is not None and no_cert.status_code == 200)
+        status = "FINDING" if finding else "PASS"
+        detail = "Baseline B2B endpoints work without mTLS or strict spoofed-header rejection"
+    return result("MTLS", "B2B mTLS and spoofed header rejection", status, detail, evidence)
+
+
 CHECKS = [
     check_api1,
     check_api2,
@@ -462,12 +682,20 @@ def write_reports(report_dir: Path, payload: dict) -> tuple[Path, Path]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify OWASP API Top 10 controls on the local lab")
     parser.add_argument("--base-url", default="http://127.0.0.1:8000")
+    parser.add_argument("--waf-url", default="http://127.0.0.1:8080")
+    parser.add_argument("--b2b-url", default="https://127.0.0.1:8443")
+    parser.add_argument(
+        "--cert-dir",
+        default=str(Path(__file__).resolve().parents[1] / "certs"),
+    )
     parser.add_argument(
         "--report-dir",
         default=str(Path(__file__).resolve().parent / "reports"),
     )
     args = parser.parse_args()
     base_url = refuse_nonlocal(args.base_url)
+    waf_url = refuse_nonlocal(args.waf_url)
+    b2b_url = refuse_nonlocal(args.b2b_url)
 
     client = LabClient(base_url)
     try:
@@ -485,6 +713,9 @@ def main() -> int:
 
         tokens = {role: client.login(role) for role in DEMO}
         controls = [check(client, tokens, hardened) for check in CHECKS]
+        controls.append(check_waf(client, tokens, hardened, waf_url))
+        controls.append(check_oauth_jwks(client, tokens, hardened))
+        controls.append(check_mtls(client, tokens, hardened, b2b_url, Path(args.cert_dir)))
         summary = {
             "pass": sum(1 for item in controls if item["status"] == "PASS"),
             "finding": sum(1 for item in controls if item["status"] == "FINDING"),
@@ -500,7 +731,7 @@ def main() -> int:
         md_path, json_path = write_reports(Path(args.report_dir), payload)
         print(f"LAB_MODE={lab_mode} PASS={summary['pass']} FINDING={summary['finding']}")
         for item in controls:
-            print(f"  {item['control']:5} {item['status']:8} {item['title']}")
+            print(f"  {item['control']:6} {item['status']:8} {item['title']}")
         print(f"Wrote {md_path}")
         print(f"Wrote {json_path}")
         if hardened and summary["finding"]:

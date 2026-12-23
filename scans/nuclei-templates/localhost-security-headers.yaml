@@ -1,0 +1,25 @@
+id: lab-localhost-security-headers
+
+info:
+  name: Local lab security headers
+  author: credit-bureau-simulation-lab
+  severity: info
+  description: Checks localhost portal/API responses for hardened security headers.
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/health"
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        part: header
+        words:
+          - "X-Lab-Mode: hardened"
+      - type: word
+        part: header
+        words:
+          - "Cross-Origin-Resource-Policy: same-origin"

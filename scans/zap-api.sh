@@ -21,13 +21,24 @@ mkdir -p "${REPORT_DIR}"
 JSON_REPORT="zap-api-${STAMP}.json"
 HTML_REPORT="zap-api-${STAMP}.html"
 
+docker_cmd() {
+  if docker info >/dev/null 2>&1; then
+    docker "$@"
+  elif sudo docker info >/dev/null 2>&1; then
+    sudo docker "$@"
+  else
+    echo "Docker is installed but the daemon is not reachable" >&2
+    return 1
+  fi
+}
+
 run_local_zap() {
   local status=0
   if command -v zap-api-scan.py >/dev/null 2>&1; then
     zap-api-scan.py -t "${OPENAPI_URL}" -f openapi \
       -J "${REPORT_DIR}/${JSON_REPORT}" -r "${REPORT_DIR}/${HTML_REPORT}" -I || status=$?
   elif command -v docker >/dev/null 2>&1; then
-    docker run --rm --network host \
+    docker_cmd run --rm --network host \
       -v "${REPORT_DIR}:/zap/wrk:rw" \
       ghcr.io/zaproxy/zaproxy:stable \
       zap-api-scan.py -t "${OPENAPI_URL}" -f openapi \
@@ -40,6 +51,10 @@ run_local_zap() {
   if [[ "${status}" -gt 2 ]]; then
     echo "ZAP OpenAPI scan failed for ${OPENAPI_URL} with exit ${status}" >&2
     exit "${status}"
+  fi
+  if [[ ! -f "${REPORT_DIR}/${JSON_REPORT}" ]]; then
+    echo "ZAP OpenAPI scan did not write ${JSON_REPORT}" >&2
+    exit 1
   fi
 }
 

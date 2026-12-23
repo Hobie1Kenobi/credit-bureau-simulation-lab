@@ -1,0 +1,62 @@
+# Hardened overlay:
+#   LAB_MODE=hardened docker compose -f docker-compose.yml -f docker-compose.hardened.yml up --build
+# Postgres is unpublished, WAF blocks attacks, B2B requires mTLS, and containers drop privileges.
+
+services:
+  db:
+    ports: !reset []
+    networks: !override
+      - data-net
+    user: "70:70"
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql
+
+  api:
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      LAB_MODE: hardened
+
+  portal:
+    user: "101:101"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:uid=101,gid=101,mode=1777
+      - /var/cache/nginx:uid=101,gid=101,mode=1777
+      - /var/run:uid=101,gid=101,mode=1777
+      - /etc/nginx/conf.d:uid=101,gid=101,mode=1777
+    environment:
+      LAB_MODE: hardened
+
+  waf:
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      LAB_MODE: hardened
+      MODSEC_RULE_ENGINE: "On"
+      SSL_VERIFY: "on"

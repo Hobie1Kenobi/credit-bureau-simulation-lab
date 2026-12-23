@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPORT_DIR="${ROOT_DIR}/scans/reports"
 TARGET="${TARGET:-127.0.0.1}"
-PORTS="${PORTS:-5432,8000,8080}"
+PORTS="${PORTS:-5432,8000,8080,8443}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 
 if [[ "${TARGET}" != "127.0.0.1" && "${TARGET}" != "localhost" && "${TARGET}" != "::1" ]]; then

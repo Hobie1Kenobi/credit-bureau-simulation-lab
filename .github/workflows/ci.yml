@@ -33,10 +33,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Shell syntax and lint
         run: |
-          bash -n scripts/seed.sh scans/nmap.sh scans/zap-baseline.sh scans/zap-api.sh
+          bash -n scripts/seed.sh scripts/gen-certs.sh scans/nmap.sh scans/zap-baseline.sh scans/zap-api.sh scans/schemathesis.sh scans/nuclei.sh scans/run-all.sh waf/lab-entrypoint.sh
           sudo apt-get update
           sudo apt-get install -y shellcheck
-          shellcheck scripts/seed.sh scans/nmap.sh scans/zap-baseline.sh scans/zap-api.sh
+          shellcheck scripts/seed.sh scripts/gen-certs.sh scans/nmap.sh scans/zap-baseline.sh scans/zap-api.sh scans/schemathesis.sh scans/nuclei.sh scans/run-all.sh waf/lab-entrypoint.sh
       - name: Python scan script syntax
         run: python3 -m py_compile scans/security-verify.py
       - name: Scan scripts refuse non-localhost targets
@@ -44,6 +44,9 @@ jobs:
           if TARGET=8.8.8.8 scans/nmap.sh; then exit 1; fi
           if API_URL=http://example.com scans/zap-api.sh; then exit 1; fi
           if PORTAL_URL=http://example.com scans/zap-baseline.sh; then exit 1; fi
+          if API_URL=http://example.com scans/schemathesis.sh; then exit 1; fi
+          if TARGET=http://example.com scans/nuclei.sh; then exit 1; fi
+          if API_URL=http://example.com scans/run-all.sh; then exit 1; fi
           python3 -m pip install httpx
           if python3 scans/security-verify.py --base-url http://example.com; then exit 1; fi
       - name: k6 script syntax
@@ -70,7 +73,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Validate Compose file
-        run: docker compose config
+      - name: Generate ephemeral lab certificates
+        run: ./scripts/gen-certs.sh
+      - name: Validate Compose files
+        run: |
+          docker compose config
+          docker compose -f docker-compose.yml -f docker-compose.hardened.yml config
       - name: Build lab images
         run: docker compose build
