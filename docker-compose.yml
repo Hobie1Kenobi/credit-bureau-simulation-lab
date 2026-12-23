@@ -1,6 +1,18 @@
 name: credit-bureau-simulation-lab
 
 services:
+  certs:
+    image: owasp/modsecurity-crs:nginx
+    user: "0:0"
+    working_dir: /lab
+    volumes:
+      - ./:/lab
+    entrypoint: ["bash", "/lab/scripts/gen-certs.sh"]
+    environment:
+      CERT_DIR: /lab/certs
+    network_mode: none
+    restart: "no"
+
   db:
     image: postgres:16-alpine
     environment:
@@ -17,7 +29,8 @@ services:
       timeout: 5s
       retries: 12
     networks:
-      - labnet
+      - data-net
+      - db-publish
 
   api:
     build:
@@ -26,10 +39,16 @@ services:
       LAB_MODE: ${LAB_MODE:-baseline}
       DATABASE_URL: postgresql+psycopg2://lab:lab@db:5432/creditlab
       JWT_SECRET: ${JWT_SECRET:-lab-local-only-demo-secret}
+      JWT_KEY_DIR: /certs
+      MTLS_PROXY_TOKEN: ${MTLS_PROXY_TOKEN:-lab-mtls-edge}
       SEED_CONSUMER_COUNT: ${SEED_CONSUMER_COUNT:-220}
     ports:
       - "127.0.0.1:8000:8000"
+    volumes:
+      - ./certs:/certs
     depends_on:
+      certs:
+        condition: service_completed_successfully
       db:
         condition: service_healthy
     healthcheck:
@@ -38,20 +57,65 @@ services:
       timeout: 5s
       retries: 12
     networks:
-      - labnet
+      - edge-net
+      - data-net
 
   portal:
     build:
       context: ./portal
     environment:
       LAB_MODE: ${LAB_MODE:-baseline}
-    ports:
-      - "127.0.0.1:8080:8080"
+    expose:
+      - "8080"
     depends_on:
       api:
         condition: service_healthy
     networks:
-      - labnet
+      - edge-net
+
+  waf:
+    image: owasp/modsecurity-crs:nginx
+    entrypoint: ["bash", "/lab/waf/lab-entrypoint.sh"]
+    command: ["nginx", "-g", "daemon off;"]
+    environment:
+      LAB_MODE: ${LAB_MODE:-baseline}
+      BACKEND: http://portal:8080
+      PORT: "8080"
+      SSL_PORT: "8443"
+      SERVER_NAME: localhost
+      MODSEC_RULE_ENGINE: ${MODSEC_RULE_ENGINE:-DetectionOnly}
+      SSL_CERT_FILE: /etc/nginx/conf/server.crt
+      SSL_CERT_KEY_FILE: /etc/nginx/conf/server.key
+      SSL_CLIENT_CA_CERT_FILE: /etc/nginx/ssl/ca.crt
+      SSL_VERIFY: ${SSL_VERIFY:-off}
+      SSL_CLIENT_HEADER_PREFIX: X-Client-Cert-
+      MTLS_PROXY_TOKEN: ${MTLS_PROXY_TOKEN:-lab-mtls-edge}
+      BLOCKING_PARANOIA: "1"
+      DETECTION_PARANOIA: "1"
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8443:8443"
+    volumes:
+      - ./waf/lab-entrypoint.sh:/lab/waf/lab-entrypoint.sh:ro
+      - ./waf/default.conf.template:/etc/nginx/templates/conf.d/default.conf.template:ro
+      - ./certs/server.crt:/etc/nginx/conf/server.crt:ro
+      - ./certs/server.key:/etc/nginx/conf/server.key:ro
+      - ./certs/ca.crt:/etc/nginx/ssl/ca.crt:ro
+      - ./waf/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:ro
+    depends_on:
+      certs:
+        condition: service_completed_successfully
+      portal:
+        condition: service_started
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - edge-net
 
   k6:
     profiles: ["k6", "scans"]
@@ -67,7 +131,7 @@ services:
       api:
         condition: service_healthy
     networks:
-      - labnet
+      - edge-net
 
   nmap:
     profiles: ["nmap", "scans"]
@@ -78,17 +142,20 @@ services:
         "-sV",
         "-Pn",
         "-p",
-        "5432,8000,8080",
+        "5432,8000,8080,8443",
         "db",
         "api",
         "portal",
+        "waf",
       ]
     depends_on:
       - db
       - api
       - portal
+      - waf
     networks:
-      - labnet
+      - edge-net
+      - data-net
 
   zap:
     profiles: ["zap", "scans"]
@@ -97,7 +164,7 @@ services:
       [
         "zap-baseline.py",
         "-t",
-        "http://portal:8080",
+        "http://waf:8080",
         "-J",
         "zap-portal.json",
         "-r",
@@ -107,10 +174,10 @@ services:
     volumes:
       - ./scans/reports:/zap/wrk:rw
     depends_on:
-      portal:
+      waf:
         condition: service_started
     networks:
-      - labnet
+      - edge-net
 
   zap-api:
     profiles: ["zap-api", "scans"]
@@ -134,10 +201,15 @@ services:
       api:
         condition: service_healthy
     networks:
-      - labnet
+      - edge-net
 
 networks:
-  labnet:
+  edge-net:
+    driver: bridge
+  data-net:
+    driver: bridge
+    internal: true
+  db-publish:
     driver: bridge
 
 volumes:

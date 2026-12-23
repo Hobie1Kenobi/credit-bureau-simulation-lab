@@ -15,7 +15,12 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 COPY docker-entrypoint.sh /docker-entrypoint.sh
-RUN chmod +x /docker-entrypoint.sh
+RUN chmod +x /docker-entrypoint.sh \
+    && useradd --uid 10001 --create-home --shell /usr/sbin/nologin labapi \
+    && mkdir -p /certs \
+    && chown -R labapi:labapi /app /certs
+
+ENV JWT_KEY_DIR=/certs
 
 EXPOSE 8000
 

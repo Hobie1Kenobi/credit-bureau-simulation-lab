@@ -1,0 +1,19 @@
+id: lab-mtls-enforcement
+
+info:
+  name: Local lab B2B mTLS enforcement
+  author: credit-bureau-simulation-lab
+  severity: info
+  description: Confirms the localhost B2B listener rejects requests that omit a client certificate.
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/api/v1/b2b/consumers/1"
+    matchers:
+      - type: status
+        status:
+          - 400
+          - 403
+          - 495
+          - 496

@@ -29,10 +29,17 @@ run_zap() {
   if command -v zap-baseline.py >/dev/null 2>&1; then
     zap-baseline.py -t "${target}" -J "${REPORT_DIR}/${json_report}" -r "${REPORT_DIR}/${html_report}" -I || status=$?
   elif command -v docker >/dev/null 2>&1; then
-    docker run --rm --network host \
-      -v "${REPORT_DIR}:/zap/wrk:rw" \
-      ghcr.io/zaproxy/zaproxy:stable \
-      zap-baseline.py -t "${target}" -J "${json_report}" -r "${html_report}" -I || status=$?
+    if docker info >/dev/null 2>&1; then
+      docker run --rm --network host \
+        -v "${REPORT_DIR}:/zap/wrk:rw" \
+        ghcr.io/zaproxy/zaproxy:stable \
+        zap-baseline.py -t "${target}" -J "${json_report}" -r "${html_report}" -I || status=$?
+    else
+      sudo docker run --rm --network host \
+        -v "${REPORT_DIR}:/zap/wrk:rw" \
+        ghcr.io/zaproxy/zaproxy:stable \
+        zap-baseline.py -t "${target}" -J "${json_report}" -r "${html_report}" -I || status=$?
+    fi
   else
     echo "Neither zap-baseline.py nor docker is available" >&2
     exit 1

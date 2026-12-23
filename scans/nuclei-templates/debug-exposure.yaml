@@ -1,0 +1,22 @@
+id: lab-debug-config-exposure
+
+info:
+  name: Local lab debug config exposure
+  author: credit-bureau-simulation-lab
+  severity: medium
+  description: Detects the baseline /debug/config inventory surface on localhost.
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/debug/config"
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        words:
+          - "jwt_secret"
+          - "lab_mode"
+        condition: and

@@ -1,0 +1,23 @@
+id: lab-jwks-rs256
+
+info:
+  name: Local lab RS256 JWKS
+  author: credit-bureau-simulation-lab
+  severity: info
+  description: Confirms the localhost JWKS document publishes an RS256 RSA key.
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/.well-known/jwks.json"
+      - "{{BaseURL}}/api/v1/auth/jwks.json"
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        words:
+          - '"kty":"RSA"'
+          - '"alg":"RS256"'
+        condition: and
