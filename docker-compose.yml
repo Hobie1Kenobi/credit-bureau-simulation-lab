@@ -1,4 +1,120 @@
-# Docker Compose placeholder
-version: '3.8'
+name: credit-bureau-simulation-lab
+
 services:
-  # Define your services here
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: lab
+      POSTGRES_DB: creditlab
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - lab_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab -d creditlab"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - labnet
+
+  api:
+    build:
+      context: ./api
+    environment:
+      LAB_MODE: ${LAB_MODE:-baseline}
+      DATABASE_URL: postgresql+psycopg2://lab:lab@db:5432/creditlab
+      JWT_SECRET: ${JWT_SECRET:-lab-local-only-demo-secret}
+      SEED_CONSUMER_COUNT: ${SEED_CONSUMER_COUNT:-220}
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - labnet
+
+  portal:
+    build:
+      context: ./portal
+    environment:
+      LAB_MODE: ${LAB_MODE:-baseline}
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - labnet
+
+  k6:
+    profiles: ["k6", "scans"]
+    image: grafana/k6:0.54.0
+    volumes:
+      - ./scans:/scripts:ro
+    environment:
+      BASE_URL: http://api:8000
+      K6_VUS: ${K6_VUS:-5}
+      K6_DURATION: ${K6_DURATION:-30s}
+    command: ["run", "/scripts/k6-load.js"]
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - labnet
+
+  nmap:
+    profiles: ["nmap", "scans"]
+    image: instrumentisto/nmap:latest
+    command:
+      [
+        "-sT",
+        "-sV",
+        "-Pn",
+        "-p",
+        "5432,8000,8080",
+        "db",
+        "api",
+        "portal",
+      ]
+    depends_on:
+      - db
+      - api
+      - portal
+    networks:
+      - labnet
+
+  zap:
+    profiles: ["zap", "scans"]
+    image: ghcr.io/zaproxy/zaproxy:stable
+    command:
+      [
+        "zap-baseline.py",
+        "-t",
+        "http://portal:8080",
+        "-J",
+        "zap-portal.json",
+        "-r",
+        "zap-portal.html",
+        "-I",
+      ]
+    volumes:
+      - ./scans/reports:/zap/wrk:rw
+    depends_on:
+      portal:
+        condition: service_started
+    networks:
+      - labnet
+
+networks:
+  labnet:
+    driver: bridge
+
+volumes:
+  lab_pgdata:
