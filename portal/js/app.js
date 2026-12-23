@@ -2,6 +2,7 @@ const state = {
   token: sessionStorage.getItem("lab_token"),
   user: JSON.parse(sessionStorage.getItem("lab_user") || "null"),
   report: null,
+  auditTimer: null,
 };
 
 const loginPanel = document.getElementById("loginPanel");
@@ -52,6 +53,74 @@ function clearWorkspace() {
   document.getElementById("disputeList").innerHTML = "";
   document.getElementById("disputeTradeline").value = "";
   document.getElementById("disputeReason").value = "";
+  document.getElementById("auditLog").innerHTML = "No audit events loaded.";
+}
+
+function stopAuditPolling() {
+  if (state.auditTimer) {
+    clearInterval(state.auditTimer);
+    state.auditTimer = null;
+  }
+}
+
+function renderAuditLogs(events) {
+  const target = document.getElementById("auditLog");
+  if (!events.length) {
+    target.innerHTML = `<p class="muted">No matching audit events.</p>`;
+    return;
+  }
+  target.innerHTML = `
+    <table>
+      <thead>
+        <tr>
+          <th>Time</th>
+          <th>Event</th>
+          <th>Actor</th>
+          <th>Outcome</th>
+          <th>Endpoint</th>
+          <th>Detail</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${events
+          .map(
+            (item) => `
+            <tr>
+              <td>${item.timestamp}</td>
+              <td>${item.event_type}</td>
+              <td>${item.actor || "—"} · ${item.role || "—"}</td>
+              <td>${item.outcome}</td>
+              <td>${item.endpoint || "—"}</td>
+              <td>${item.detail || "—"}</td>
+            </tr>`
+          )
+          .join("")}
+      </tbody>
+    </table>
+  `;
+}
+
+async function loadAuditLogs() {
+  if (!state.user || state.user.role !== "admin") {
+    return;
+  }
+  const eventType = document.getElementById("auditEventType").value;
+  const query = eventType ? `?event_type=${encodeURIComponent(eventType)}` : "";
+  const events = await api(`/api/v1/admin/audit-logs${query}`);
+  renderAuditLogs(events);
+}
+
+function startAuditPolling() {
+  stopAuditPolling();
+  if (!state.user || state.user.role !== "admin") {
+    return;
+  }
+  loadAuditLogs().catch((error) => {
+    document.getElementById("auditLog").innerHTML = `<p class="error">${error.message}</p>`;
+  });
+  state.auditTimer = setInterval(() => {
+    loadAuditLogs().catch(() => {});
+  }, 3000);
 }
 
 function showApp() {
@@ -61,9 +130,11 @@ function showApp() {
   document.getElementById("sessionRole").textContent = ` · ${state.user.role}`;
   document.getElementById("lookupCard").hidden = state.user.role === "consumer";
   document.getElementById("disputeForm").hidden = state.user.role === "lender";
+  document.getElementById("auditCard").hidden = state.user.role !== "admin";
 }
 
 function showLogin() {
+  stopAuditPolling();
   loginPanel.hidden = false;
   appPanel.hidden = true;
 }
@@ -178,6 +249,7 @@ async function bootSession() {
       renderReport(report);
     }
     await loadDisputes();
+    startAuditPolling();
   } catch (error) {
     loginError.hidden = false;
     loginError.textContent = error.message;
@@ -232,6 +304,23 @@ document.getElementById("logoutBtn").addEventListener("click", async () => {
   document.getElementById("username").value = "";
   document.getElementById("password").value = "";
   showLogin();
+});
+
+document.getElementById("auditFilterForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    await loadAuditLogs();
+  } catch (error) {
+    document.getElementById("auditLog").innerHTML = `<p class="error">${error.message}</p>`;
+  }
+});
+
+document.getElementById("auditEventType").addEventListener("change", async () => {
+  try {
+    await loadAuditLogs();
+  } catch (error) {
+    document.getElementById("auditLog").innerHTML = `<p class="error">${error.message}</p>`;
+  }
 });
 
 document.getElementById("searchForm").addEventListener("submit", async (event) => {

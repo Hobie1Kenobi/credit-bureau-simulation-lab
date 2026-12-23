@@ -2,6 +2,7 @@ from datetime import date, datetime
 
 from sqlalchemy.orm import Session, selectinload
 
+from app.config import get_settings
 from app.models import Consumer, Dispute, Inquiry, Tradeline
 from app.schemas import (
     ConsumerSummary,
@@ -16,8 +17,13 @@ from app.schemas import (
 from app.scoring import InquiryInput, TradelineInput, calculate_score, utcnow
 
 
-def consumer_summary(consumer: Consumer) -> ConsumerSummary:
-    return ConsumerSummary.model_validate(consumer, from_attributes=True)
+def consumer_summary(consumer: Consumer) -> dict:
+    payload = ConsumerSummary.model_validate(consumer, from_attributes=True).model_dump(mode="json")
+    if not get_settings().hardened:
+        payload["internal_notes"] = consumer.internal_notes
+        payload["risk_flag"] = consumer.risk_flag
+        payload["created_at"] = consumer.created_at.isoformat() if consumer.created_at else None
+    return payload
 
 
 def tradeline_out(tradeline: Tradeline) -> TradelineOut:
@@ -42,8 +48,12 @@ def inquiry_out(inquiry: Inquiry) -> InquiryOut:
     return InquiryOut.model_validate(inquiry, from_attributes=True)
 
 
-def dispute_out(dispute: Dispute) -> DisputeOut:
-    return DisputeOut.model_validate(dispute, from_attributes=True)
+def dispute_out(dispute: Dispute) -> dict:
+    payload = DisputeOut.model_validate(dispute, from_attributes=True).model_dump(mode="json")
+    if not get_settings().hardened:
+        payload["internal_assignee"] = dispute.internal_assignee
+        payload["bureau_notes"] = dispute.bureau_notes
+    return payload
 
 
 def load_consumer(db: Session, consumer_id: int) -> Consumer | None:
@@ -98,15 +108,19 @@ def score_consumer(consumer: Consumer, as_of: date | None = None) -> ScoreOut:
     )
 
 
-def build_report(consumer: Consumer, lab_mode: str) -> ReportOut:
-    return ReportOut(
-        consumer=consumer_summary(consumer),
+def build_report(consumer: Consumer, lab_mode: str) -> dict:
+    report = ReportOut(
+        consumer=ConsumerSummary.model_validate(consumer, from_attributes=True),
         score=score_consumer(consumer),
         tradelines=[tradeline_out(item) for item in consumer.tradelines],
         inquiries=[inquiry_out(item) for item in consumer.inquiries],
-        disputes=[dispute_out(item) for item in consumer.disputes],
+        disputes=[DisputeOut.model_validate(item, from_attributes=True) for item in consumer.disputes],
         lab_mode=lab_mode,
     )
+    payload = report.model_dump(mode="json")
+    payload["consumer"] = consumer_summary(consumer)
+    payload["disputes"] = [dispute_out(item) for item in consumer.disputes]
+    return payload
 
 
 def touch_dispute(dispute: Dispute) -> None:

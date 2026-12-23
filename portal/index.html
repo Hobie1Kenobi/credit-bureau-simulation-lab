@@ -76,6 +76,29 @@
           <div id="reportBlock" class="muted">No report loaded.</div>
         </section>
 
+        <section class="card" id="auditCard" hidden>
+          <h2>Security audit log</h2>
+          <p class="muted">Blue-team detections from the API. This view refreshes automatically.</p>
+          <form id="auditFilterForm" class="inline-form">
+            <label>
+              Event type
+              <select id="auditEventType">
+                <option value="">All events</option>
+                <option value="auth_success">auth_success</option>
+                <option value="auth_failure">auth_failure</option>
+                <option value="unauthorized_access">unauthorized_access</option>
+                <option value="sensitive_report_pull">sensitive_report_pull</option>
+                <option value="dispute_modified">dispute_modified</option>
+                <option value="rate_limit_exceeded">rate_limit_exceeded</option>
+                <option value="webhook_blocked">webhook_blocked</option>
+                <option value="token_revoked">token_revoked</option>
+              </select>
+            </label>
+            <button type="submit">Filter</button>
+          </form>
+          <div id="auditLog" class="muted">No audit events loaded.</div>
+        </section>
+
         <section class="card">
           <h2>Disputes</h2>
           <form id="disputeForm" class="stack">

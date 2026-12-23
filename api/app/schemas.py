@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class LoginRequest(BaseModel):
@@ -15,6 +15,7 @@ class TokenResponse(BaseModel):
     display_name: str
     consumer_id: int | None = None
     lab_mode: str
+    expires_in: int | None = None
 
 
 class UserOut(BaseModel):
@@ -39,6 +40,17 @@ class ConsumerSummary(BaseModel):
     state: str
     postal_code: str
     credit_tier: str
+
+
+class ConsumerUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str | None = None
+    phone: str | None = None
+    address_line: str | None = None
+    city: str | None = None
+    state: str | None = None
+    postal_code: str | None = None
 
 
 class PaymentOut(BaseModel):
@@ -88,12 +100,16 @@ class ScoreOut(BaseModel):
 
 
 class DisputeCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     consumer_id: int | None = None
     tradeline_id: int | None = None
     reason: str = Field(min_length=8, max_length=2000)
 
 
 class DisputeUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     status: str
     resolution_note: str | None = None
 
@@ -140,3 +156,27 @@ class LabStatus(BaseModel):
     synthetic_only: bool = True
     consumer_count: int
     open_disputes: int
+
+
+class WebhookCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    target_url: str
+    event_type: str = "tradeline.updated"
+
+
+class WebhookValidate(BaseModel):
+    target_url: str
+
+
+class AuditLogOut(BaseModel):
+    id: int
+    timestamp: datetime
+    request_id: str
+    event_type: str
+    actor: str | None
+    role: str | None
+    client_ip: str | None
+    endpoint: str | None
+    outcome: str
+    detail: str | None
