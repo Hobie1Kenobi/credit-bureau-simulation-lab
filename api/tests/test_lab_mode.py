@@ -17,6 +17,7 @@ def test_hardened_sets_security_headers(client, hardened):
     assert response.headers.get("X-Frame-Options") == "DENY"
     assert "Content-Security-Policy" in response.headers
     assert response.headers.get("Referrer-Policy") == "no-referrer"
+    assert response.headers.get("Cross-Origin-Resource-Policy") == "same-origin"
 
 
 def test_baseline_allows_cross_consumer_report_lookup(client):

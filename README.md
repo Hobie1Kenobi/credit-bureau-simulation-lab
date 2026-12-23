@@ -101,7 +101,7 @@ Default mode is `baseline`. Set `LAB_MODE=hardened` to enable remediations, then
 | --- | --- | --- |
 | Object-level ownership on `/api/v1/reports/{id}`, `/scores/{id}`, `/consumers/{id}` | Any authenticated consumer can read another consumer's file | Consumers may only read their own file; lenders and admins retain bureau access |
 | Dispute writes for another consumer | Allowed if the caller is authenticated | Consumers may only dispute their own file |
-| Security headers (`X-Content-Type-Options`, `X-Frame-Options`, CSP, `Referrer-Policy`, `Permissions-Policy`) | Omitted on the API and portal | Set on API responses and portal nginx responses |
+| Security headers (`X-Content-Type-Options`, `X-Frame-Options`, CSP, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Resource-Policy`) | Omitted on the API and portal | Set on API responses and portal nginx responses |
 | Session cookie `lab_session` | Issued without `HttpOnly` | `HttpOnly` and `SameSite=Strict` |
 | Rate limiting | None | Login and API requests limited per client IP |
 | Login error messages | Distinguishes unknown username vs incorrect password | Generic `Invalid credentials` |

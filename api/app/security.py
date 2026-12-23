@@ -22,6 +22,7 @@ HARDENED_HEADERS = {
         "script-src 'self'; frame-ancestors 'none'; base-uri 'self'"
     ),
     "Cache-Control": "no-store",
+    "Cross-Origin-Resource-Policy": "same-origin",
     "X-Lab-Mode": "hardened",
 }
 
