@@ -11,6 +11,9 @@ def test_health_and_openapi(client):
     assert "/api/v1/auth/login" in paths
     assert "/api/v1/reports/{consumer_id}" in paths
     assert "/api/v1/disputes" in paths
+    assert "/api/v1/webhooks" in paths
+    assert "/api/v1/admin/audit-logs" in paths
+    assert "/api/v1/exports/consumers" in paths
 
 
 def test_consumer_can_view_own_report_and_score(client):

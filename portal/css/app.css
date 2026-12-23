@@ -132,13 +132,32 @@ form {
 }
 
 input,
-textarea {
+textarea,
+select {
   width: 100%;
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 10px 12px;
   background: #fff;
   color: var(--ink);
+}
+
+#auditCard table {
+  margin-top: 12px;
+}
+
+#auditLog {
+  max-height: 360px;
+  overflow: auto;
+}
+
+#auditFilterForm {
+  margin: 12px 0;
+  align-items: flex-end;
+}
+
+#auditFilterForm label {
+  flex: 1;
 }
 
 button {

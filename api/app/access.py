@@ -1,10 +1,17 @@
-from fastapi import HTTPException, status
+from fastapi import HTTPException, Request, status
+from sqlalchemy.orm import Session
 
+from app.audit import emit_audit
 from app.config import get_settings
 from app.models import Consumer, User
 
 
-def assert_consumer_access(user: User, consumer: Consumer) -> None:
+def assert_consumer_access(
+    user: User,
+    consumer: Consumer,
+    request: Request | None = None,
+    db: Session | None = None,
+) -> None:
     settings = get_settings()
     if user.role in {"admin", "lender"}:
         return
@@ -12,6 +19,16 @@ def assert_consumer_access(user: User, consumer: Consumer) -> None:
         return
     if not settings.hardened and user.role == "consumer":
         return
+    if db is not None:
+        emit_audit(
+            "unauthorized_access",
+            outcome="denied",
+            db=db,
+            actor=user.username,
+            role=user.role,
+            detail=f"BOLA blocked for consumer {consumer.id}",
+            endpoint=request.url.path if request is not None else None,
+        )
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
         detail="Not authorized to access this consumer record",

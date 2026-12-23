@@ -112,6 +112,30 @@ services:
     networks:
       - labnet
 
+  zap-api:
+    profiles: ["zap-api", "scans"]
+    image: ghcr.io/zaproxy/zaproxy:stable
+    command:
+      [
+        "zap-api-scan.py",
+        "-t",
+        "http://api:8000/openapi.json",
+        "-f",
+        "openapi",
+        "-J",
+        "zap-api.json",
+        "-r",
+        "zap-api.html",
+        "-I",
+      ]
+    volumes:
+      - ./scans/reports:/zap/wrk:rw
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - labnet
+
 networks:
   labnet:
     driver: bridge

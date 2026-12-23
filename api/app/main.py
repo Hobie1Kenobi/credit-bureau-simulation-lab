@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import get_settings
 from app.database import SessionLocal, init_db
-from app.routers import admin, auth, disputes, lab, reports
+from app.routers import admin, auth, disputes, lab, reports, webhooks
 from app.security import LabSecurityMiddleware
 from app.seed import seed_database
 
@@ -19,7 +19,7 @@ app = FastAPI(
         "All consumers, SSNs, addresses, and tradelines are fake. "
         "SSNs use the reserved invalid 900-xx-xxxx range."
     ),
-    version="1.0.0",
+    version="1.1.0",
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_url="/openapi.json",
@@ -48,6 +48,7 @@ app.include_router(auth.router)
 app.include_router(reports.router)
 app.include_router(disputes.router)
 app.include_router(admin.router)
+app.include_router(webhooks.router)
 
 
 @app.on_event("startup")
@@ -69,6 +70,8 @@ def debug_config() -> dict:
         "lab_mode": current.lab_mode,
         "database_url": current.database_url,
         "jwt_secret": current.jwt_secret,
+        "jwt_algorithm": current.jwt_algorithm,
+        "jwt_expire_minutes": current.token_ttl_minutes,
         "hardened": current.hardened,
     }
 

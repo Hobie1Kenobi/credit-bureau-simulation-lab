@@ -208,6 +208,8 @@ def _build_consumer(db: Session, index: int, rng: random.Random) -> Consumer:
         state=state,
         postal_code=postal,
         credit_tier=tier,
+        internal_notes=f"Synthetic bureau note for {first} {last}. Not for consumer display.",
+        risk_flag="watch" if tier in {"fair", "poor"} else "clear",
     )
     db.add(consumer)
     db.flush()
@@ -262,9 +264,30 @@ def _build_consumer(db: Session, index: int, rng: random.Random) -> Consumer:
                 submitted_by="seed",
                 reason="Synthetic dispute: payment posted to the wrong period on this tradeline.",
                 status="submitted" if index % 22 == 0 else "under_review",
+                internal_assignee="seed-queue",
+                bureau_notes="Synthetic intake note. Hidden from hardened dispute projections.",
             )
         )
     return consumer
+
+
+def _backfill_internal_fields(db: Session) -> None:
+    consumers = db.query(Consumer).all()
+    for consumer in consumers:
+        if not consumer.internal_notes:
+            consumer.internal_notes = (
+                f"Synthetic bureau note for {consumer.first_name} {consumer.last_name}. "
+                "Not for consumer display."
+            )
+        if not consumer.risk_flag:
+            consumer.risk_flag = "watch" if consumer.credit_tier in {"fair", "poor"} else "clear"
+    disputes = db.query(Dispute).all()
+    for dispute in disputes:
+        if not dispute.internal_assignee:
+            dispute.internal_assignee = "seed-queue"
+        if not dispute.bureau_notes:
+            dispute.bureau_notes = "Synthetic intake note. Hidden from hardened dispute projections."
+    db.commit()
 
 
 def seed_database(db: Session, consumer_count: int | None = None) -> dict:
@@ -281,6 +304,7 @@ def seed_database(db: Session, consumer_count: int | None = None) -> dict:
         db.commit()
         existing = db.query(Consumer).order_by(Consumer.id.asc()).all()
     _ensure_demo_users(db, existing)
+    _backfill_internal_fields(db)
     return {
         "consumers": db.query(Consumer).count(),
         "created": created,
