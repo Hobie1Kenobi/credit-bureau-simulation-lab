@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Synthetic Credit Bureau Lab</title>
+    <link rel="stylesheet" href="/css/app.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">Local DevSecOps lab</p>
+        <h1>Synthetic Credit Bureau</h1>
+      </div>
+      <div class="status-pills" id="statusPills">
+        <span class="pill">Checking lab status…</span>
+      </div>
+    </header>
+
+    <main>
+      <section class="notice">
+        All records in this portal are synthetic. SSNs use the reserved invalid
+        <code>900-xx-xxxx</code> range. Do not enter real consumer data.
+      </section>
+
+      <section id="loginPanel" class="card login-card">
+        <h2>Sign in</h2>
+        <p class="muted">Use a demo consumer, lender, or admin account from the README.</p>
+        <form id="loginForm">
+          <label>
+            Username
+            <input id="username" name="username" autocomplete="username" required />
+          </label>
+          <label>
+            Password
+            <input id="password" name="password" type="password" autocomplete="current-password" required />
+          </label>
+          <button type="submit">Sign in</button>
+        </form>
+        <p id="loginError" class="error" hidden></p>
+        <div class="demo-grid">
+          <button type="button" data-user="consumer.demo" data-pass="ConsumerDemo!2026">Consumer demo</button>
+          <button type="button" data-user="consumer.alt" data-pass="ConsumerAlt!2026">Second consumer</button>
+          <button type="button" data-user="lender.demo" data-pass="LenderDemo!2026">Lender demo</button>
+          <button type="button" data-user="admin.demo" data-pass="AdminDemo!2026">Admin demo</button>
+        </div>
+      </section>
+
+      <section id="appPanel" hidden>
+        <div class="session-bar card">
+          <div>
+            <strong id="sessionName"></strong>
+            <span class="muted" id="sessionRole"></span>
+          </div>
+          <button type="button" id="logoutBtn" class="secondary">Sign out</button>
+        </div>
+
+        <div class="layout">
+          <section class="card" id="scoreCard">
+            <h2>Credit score</h2>
+            <div id="scoreBlock" class="muted">Load a consumer file to view the score.</div>
+          </section>
+
+          <section class="card" id="lookupCard" hidden>
+            <h2>Consumer lookup</h2>
+            <form id="searchForm" class="inline-form">
+              <input id="searchQuery" placeholder="Name, public ID, or synthetic SSN" />
+              <button type="submit">Search</button>
+            </form>
+            <div id="searchResults"></div>
+          </section>
+        </div>
+
+        <section class="card">
+          <h2>Credit report</h2>
+          <div id="reportBlock" class="muted">No report loaded.</div>
+        </section>
+
+        <section class="card">
+          <h2>Disputes</h2>
+          <form id="disputeForm" class="stack">
+            <label>
+              Tradeline ID
+              <input id="disputeTradeline" type="number" min="1" />
+            </label>
+            <label>
+              Reason
+              <textarea id="disputeReason" rows="3" required minlength="8"></textarea>
+            </label>
+            <button type="submit">Submit dispute</button>
+          </form>
+          <div id="disputeList"></div>
+        </section>
+      </section>
+    </main>
+
+    <script src="/js/app.js"></script>
+  </body>
+</html>
